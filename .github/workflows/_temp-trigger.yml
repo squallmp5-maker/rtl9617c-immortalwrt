@@ -1,0 +1,20 @@
+name: temp-dispatch-build
+
+on:
+  push:
+    branches: [master]
+
+permissions:
+  actions: write
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch RTL9617C build
+        run: |
+          curl -sS -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            https://api.github.com/repos/squallmp5-maker/rtl9617c-immortalwrt/actions/workflows/build-rtl9617c.yml/dispatches \
+            -d '{"ref":"master","inputs":{"device":"youhua_pt1500_h10_2p5g"}}'
