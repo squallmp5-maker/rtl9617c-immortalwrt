@@ -53,6 +53,10 @@ jobs:
             upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd
           sudo apt clean
 
+      - name: 安装 Rust 交叉编译目标
+        run: |
+          rustup target add aarch64-unknown-linux-musl
+
       - name: 检出源码
         uses: actions/checkout@v4
         with:
@@ -105,6 +109,8 @@ jobs:
         if: failure()
         run: |
           tail -n 800 build.log > build-failure-log.txt
+          git fetch --depth=100 origin master || true
+          git rebase origin/master || true
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add -f build-failure-log.txt
