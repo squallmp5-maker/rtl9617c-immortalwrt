@@ -67,10 +67,10 @@ jobs:
         run: |
           case "${{ inputs.device }}" in
             youhua_pt1500_h10_2p5g)
-              DEVICE_SYMBOL=CONFIG_TARGET_DEVICE_rtl9617c_generic_DEVICE_youhua_pt1500_h10_2p5g
+              DEVICE_SUFFIX=DEVICE_youhua_pt1500_h10_2p5g
               ;;
             tianyi_tyfza1_2p5g)
-              DEVICE_SYMBOL=CONFIG_TARGET_DEVICE_rtl9617c_generic_DEVICE_tianyi_tyfza1_2p5g
+              DEVICE_SUFFIX=DEVICE_tianyi_tyfza1_2p5g
               ;;
             *)
               echo "未知设备: ${{ inputs.device }}" >&2
@@ -80,11 +80,11 @@ jobs:
           cat > .config <<EOF
           CONFIG_TARGET_rtl9617c=y
           CONFIG_TARGET_rtl9617c_generic=y
-          ${DEVICE_SYMBOL}=y
+          CONFIG_TARGET_rtl9617c_generic_${DEVICE_SUFFIX}=y
           EOF
           make defconfig
           grep -q '^CONFIG_TARGET_rtl9617c=y$' .config || { echo "目标平台未生效" >&2; exit 1; }
-          grep -q "^${DEVICE_SYMBOL}=y$" .config || { echo "目标设备未生效" >&2; exit 1; }
+          grep -q "^CONFIG_TARGET_rtl9617c_generic_${DEVICE_SUFFIX}=y$" .config || { echo "目标设备未生效" >&2; exit 1; }
 
       - name: SSH 调试（可选）
         if: ${{ inputs.ssh }}
