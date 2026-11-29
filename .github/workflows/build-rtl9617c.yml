@@ -21,7 +21,7 @@ on:
         default: false
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -86,6 +86,11 @@ jobs:
           grep -q '^CONFIG_TARGET_rtl9617c=y$' .config || { echo "目标平台未生效" >&2; exit 1; }
           grep -q "^CONFIG_TARGET_rtl9617c_generic_${DEVICE_SUFFIX}=y$" .config || { echo "目标设备未生效" >&2; exit 1; }
 
+      - name: 预下载源码包
+        run: |
+          make download -j$(nproc) || make download -j1 V=s
+          df -h .
+
       - name: SSH 调试（可选）
         if: ${{ inputs.ssh }}
         uses: mxschmitt/action-tmate@v3
@@ -93,7 +98,18 @@ jobs:
 
       - name: 编译固件
         run: |
-          make -j$(nproc) || make -j1 V=s
+          set -o pipefail
+          { make -j$(nproc) || make -j1 V=s; } 2>&1 | tee build.log
+
+      - name: 保存失败日志
+        if: failure()
+        run: |
+          tail -n 800 build.log > build-failure-log.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -f build-failure-log.txt
+          git commit -m "ci: save failed build log" || true
+          git push || true
 
       - name: 失败时 SSH 排错（可选）
         if: ${{ failure() && inputs.debug }}
