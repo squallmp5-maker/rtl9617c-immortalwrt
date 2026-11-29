@@ -1,0 +1,144 @@
+name: 构建 RTL9617C 固件 (Build RTL9617C)
+
+on:
+  workflow_dispatch:
+    inputs:
+      device:
+        description: '目标设备 (Target Profile)'
+        type: choice
+        required: true
+        default: youhua_pt1500_h10_2p5g
+        options:
+          - youhua_pt1500_h10_2p5g
+          - tianyi_tyfza1_2p5g
+      ssh:
+        description: '编译前开启 SSH，进入后可用 make menuconfig 手工调整配置'
+        type: boolean
+        default: false
+      debug:
+        description: '编译失败时开启 SSH 排错'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+
+    steps:
+      - name: 释放磁盘空间
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: false
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: true
+
+      - name: 安装编译依赖
+        run: |
+          sudo apt update -y
+          sudo apt install -y ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache clang cmake cpio curl device-tree-compiler ecj fastjar flex gawk gettext gcc-multilib \
+            g++-multilib git gnutls-dev gperf haveged help2man intltool lib32gcc-s1 libc6-dev-i386 libelf-dev \
+            libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses-dev libpython3-dev \
+            libreadline-dev libssl-dev libtool libyaml-dev libz-dev lld llvm lrzsz mkisofs msmtp nano \
+            ninja-build p7zip p7zip-full patch pkgconf python3 python3-pip python3-ply python3-docutils \
+            python3-pyelftools qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo uglifyjs \
+            upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd
+          sudo apt clean
+
+      - name: 安装 Rust 交叉编译目标
+        run: |
+          rustup target add aarch64-unknown-linux-musl
+
+      - name: 检出源码
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 安装 feeds
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: 生成 .config (RTL9617C / ${{ inputs.device }})
+        run: |
+          case "${{ inputs.device }}" in
+            youhua_pt1500_h10_2p5g)
+              DEVICE_SUFFIX=DEVICE_youhua_pt1500_h10_2p5g
+              ;;
+            tianyi_tyfza1_2p5g)
+              DEVICE_SUFFIX=DEVICE_tianyi_tyfza1_2p5g
+              ;;
+            *)
+              echo "未知设备: ${{ inputs.device }}" >&2
+              exit 1
+              ;;
+          esac
+          cat > .config <<EOF
+          CONFIG_TARGET_rtl9617c=y
+          CONFIG_TARGET_rtl9617c_generic=y
+          CONFIG_TARGET_rtl9617c_generic_${DEVICE_SUFFIX}=y
+          EOF
+          make defconfig
+          grep -q '^CONFIG_TARGET_rtl9617c=y$' .config || { echo "目标平台未生效" >&2; exit 1; }
+          grep -q "^CONFIG_TARGET_rtl9617c_generic_${DEVICE_SUFFIX}=y$" .config || { echo "目标设备未生效" >&2; exit 1; }
+
+      - name: 预下载源码包
+        run: |
+          make download -j$(nproc) || make download -j1 V=s
+          df -h .
+
+      - name: SSH 调试（可选）
+        if: ${{ inputs.ssh }}
+        uses: mxschmitt/action-tmate@v3
+        timeout-minutes: 120
+
+      - name: 编译固件
+        run: |
+          set -o pipefail
+          { make -j$(nproc) || make -j1 V=s; } 2>&1 | tee build.log
+
+      - name: 保存失败日志
+        if: failure()
+        run: |
+          tail -n 800 build.log > build-failure-log.txt
+          git fetch --depth=100 origin master || true
+          git rebase origin/master || true
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -f build-failure-log.txt
+          git commit -m "ci: save failed build log" || true
+          git push || true
+
+      - name: 失败时 SSH 排错（可选）
+        if: ${{ failure() && inputs.debug }}
+        uses: mxschmitt/action-tmate@v3
+        timeout-minutes: 120
+
+      - name: 上传固件与配置
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rtl9617c-firmware-${{ inputs.device }}
+          path: |
+            bin/targets/rtl9617c/generic/
+            .config
+          if-no-files-found: error
+
+      - name: 构建摘要
+        if: always()
+        run: |
+          {
+            echo "### RTL9617C 构建结果"
+            echo "- 状态: ${{ job.status }}"
+            echo "- 设备: ${{ inputs.device }}"
+            echo "- 分支: ${GITHUB_REF_NAME}"
+            echo "- Commit: ${GITHUB_SHA}"
+          } >> "$GITHUB_STEP_SUMMARY"
