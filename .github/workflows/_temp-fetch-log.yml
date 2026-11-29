@@ -1,0 +1,41 @@
+name: temp-fetch-log
+
+on:
+  push:
+    branches: [master]
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download failed job log
+        run: |
+          set -x
+          curl -sSL -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            "https://api.github.com/repos/squallmp5-maker/rtl9617c-immortalwrt/actions/jobs/141309787666/logs" \
+            -o log.zip
+          file log.zip
+          head -c 300 log.zip || true
+          unzip -o log.zip -d logdir || true
+          ls -la logdir || true
+          find logdir -type f -name '*.txt' -exec tail -n 400 {} + > log-tail.txt || true
+          wc -l log-tail.txt
+          tail -n 120 log-tail.txt
+      - name: Checkout repo
+        uses: actions/checkout@v4
+        with:
+          path: repo
+      - name: Commit log tail
+        run: |
+          cp log-tail.txt repo/build-log-tail.txt
+          cd repo
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add build-log-tail.txt
+          git commit -m "chore: save failed build log tail" || true
+          git push
